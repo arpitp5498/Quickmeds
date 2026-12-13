@@ -18,7 +18,7 @@ async function main() {
     await direct.db('admin').command({replSetInitiate: {_id:'audit',members:[{_id:0,host:'127.0.0.1:'+port}]}});
     await mongoose.connect('mongodb://127.0.0.1:' + port + '/test?replicaSet=audit', {serverSelectionTimeoutMS:15000});
     const result = require('node:child_process').spawnSync(process.execPath,
-      [path.join(__dirname, 'runTests.cjs'), '--forceExit'], {
+      [path.join(__dirname, 'runTests.cjs'), '--forceExit', ...process.argv.slice(2)], {
         stdio: 'inherit', env: { ...process.env, QUICKMEDS_TEST_MONGODB_URI: 'mongodb://127.0.0.1:' + port + '/test?replicaSet=audit' }
       });
     process.exitCode = result.status ?? 1;

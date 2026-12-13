@@ -75,12 +75,11 @@ const consultationSchema = new mongoose.Schema(
 );
 
 // Auto-generate consultationNumber before save
-consultationSchema.pre('save', function (next) {
+consultationSchema.pre('save', function () {
   if (!this.consultationNumber) {
     this.consultationNumber =
       'QC-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4).toUpperCase();
   }
-  next();
 });
 
 consultationSchema.index({ patientId: 1, createdAt: -1 });

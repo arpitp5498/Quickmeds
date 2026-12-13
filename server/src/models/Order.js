@@ -38,6 +38,7 @@ const statusHistorySchema = new mongoose.Schema({
 
 const orderSchema = new mongoose.Schema(
   {
+    checkoutRequestHash: { type: String, select: false },
     orderId: {
       type: String,
       required: true,

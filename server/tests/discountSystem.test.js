@@ -399,7 +399,8 @@ describe('Production Discount & Promotion System Test Suite', () => {
         phone: '9876543210', email: 'cart@example.invalid', verificationStatus: 'VERIFIED', isOpen: true,
         address: { street:'Test', city:'Delhi', state:'Delhi', pincode:'110001', fullAddress:'Test Delhi' },
         location: { type:'Point', coordinates:[77.2,28.6] } });
-      await Inventory.create({ pharmacyId: pharmacy._id, medicineId: testMedicine._id, price: 100, stockQuantity: 5 });
+      await Inventory.create({ pharmacyId: pharmacy._id, medicineId: testMedicine._id, price: 100, stockQuantity: 5,
+        expiryDate: new Date(Date.now() + 90 * 86400000) });
       // Active 15% promotion is active on testMedicine (MRP = 100, promotionalPrice = 85)
       // Client maliciously tries to send price: 10 or price: 999
       const res = await request(app)

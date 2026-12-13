@@ -66,12 +66,11 @@ const labBookingSchema = new mongoose.Schema(
 );
 
 // Auto-generate bookingNumber before save
-labBookingSchema.pre('save', function (next) {
+labBookingSchema.pre('save', function () {
   if (!this.bookingNumber) {
     this.bookingNumber =
       'LB-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4).toUpperCase();
   }
-  next();
 });
 
 labBookingSchema.index({ customerId: 1, createdAt: -1 });

@@ -34,9 +34,9 @@ api.interceptors.response.use(
           window.location.href = '/login';
         }
       }
-      return Promise.reject(error.response.data || { message: error.message });
+      return Promise.reject({ ...(error.response.data || { message: error.message }), status: error.response.status });
     }
-    return Promise.reject({ message: 'Network error or server unreachable.' });
+    return Promise.reject({ message: 'Network error or server unreachable.', code: 'NETWORK_ERROR' });
   }
 );
 

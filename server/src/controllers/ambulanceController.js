@@ -4,21 +4,7 @@ const logger = require('../utils/logger');
 
 exports.requestAmbulance = async (req, res, next) => {
   try {
-    const { location, vehicleType, emergencyDescription } = req.body;
-    
-    if (!location) {
-      throw ApiError.badRequest('Location is required for ambulance request');
-    }
-
-    // In a real system, this would create an AmbulanceRequest model and dispatch to nearest drivers
-    logger.info(`Ambulance requested by user ${req.user._id}: ${vehicleType}, ${emergencyDescription}`);
-
-    return ApiResponse.created(res, {
-      requestId: 'AMB-' + Date.now(),
-      status: 'DISPATCHING',
-      eta: '5-10 mins',
-      contact: '911'
-    }, 'Ambulance requested successfully. Help is on the way.');
+    throw new ApiError(503, 'Ambulance booking is unavailable on QuickMeds. No ambulance has been dispatched. Call 112 for emergency assistance.');
   } catch (error) {
     next(error);
   }

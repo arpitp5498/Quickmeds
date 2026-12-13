@@ -13,7 +13,8 @@ let memServer = null;
 let connectionPromise = null;
 
 const autoSeedIfEmpty = async () => {
-  if (process.env.NODE_ENV !== 'development' || process.env.VERCEL) {
+  if (process.env.NODE_ENV !== 'development' || process.env.VERCEL || process.env.ALLOW_DEMO_SEED !== 'true' ||
+      !['127.0.0.1', 'localhost', '::1'].includes(mongoose.connection.host)) {
     return;
   }
   try {
@@ -50,9 +51,10 @@ const connectDB = async () => {
   connectionPromise = (async () => {
     // Step 1: Try connecting to primary URI (Atlas or local)
     try {
-      const sanitizedUri = (env.MONGO_URI || '').replace(/:([^@]+)@/, ':****@');
-      console.log(`[MongoDB] Connecting to database: ${sanitizedUri} ...`);
+      console.log('[MongoDB] Connecting to configured database...');
       const conn = await mongoose.connect(env.MONGO_URI, {
+        // Explicit Node adapter also works in Jest's VM and serverless bundles.
+        runtimeAdapters: { os: require('node:os') },
         autoIndex: false, maxPoolSize: 10, minPoolSize: 0,
         serverSelectionTimeoutMS: 5000,
         connectTimeoutMS: 10000,
@@ -62,18 +64,17 @@ const connectDB = async () => {
       return conn;
     } catch (error) {
       connectionPromise = null;
-      console.error(`\n❌ [MongoDB] Connection to primary database failed: ${error.message}`);
+      console.error('[MongoDB] Connection failed:', error.name);
 
       if (error.message.includes('Could not connect to any servers') || error.message.includes('whitelist') || error.message.includes('buffering timed out')) {
         console.warn('\n-------------------------------------------------------------');
         console.warn('⚠️  MONGODB ATLAS IP WHITELIST NOTICE:');
-        console.warn('   Please ensure MongoDB Atlas allows access from everywhere:');
-        console.warn('   Go to https://cloud.mongodb.com -> Security -> Network Access -> Add IP Address: 0.0.0.0/0');
+        console.warn('   Check the Atlas network allowlist for this deployment and database credentials.');
         console.warn('-------------------------------------------------------------\n');
       }
 
       // Step 2: Fallback to embedded In-Memory MongoDB if available (dev only)
-      if (!process.env.VERCEL && process.env.NODE_ENV === 'development') {
+      if (!process.env.VERCEL && process.env.NODE_ENV === 'development' && process.env.ALLOW_IN_MEMORY_DB === 'true') {
         try {
           console.log('[MongoDB] Attempting to launch embedded In-Memory database engine fallback...');
           let MongoMemoryReplSet;
@@ -92,7 +93,7 @@ const connectDB = async () => {
           const conn = await mongoose.connect(memUri, { autoIndex: true });
           console.log('[MongoDB] ✅ Connected to embedded In-Memory database!');
           
-          if (process.env.NODE_ENV !== 'test') {
+          if (process.env.ALLOW_DEMO_SEED === 'true') {
             const seedDatabase = require('../seed/seed');
             await seedDatabase(false);
             console.log('[MongoDB] ✅ In-Memory database fully seeded with all medicines, pharmacies & accounts!');

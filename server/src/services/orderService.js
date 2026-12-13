@@ -126,7 +126,7 @@ const executeFallbackReassignment = async (orderId, reason = 'PHARMACY_CONFIRMAT
       fallbackLock: { $ne: true }
     },
     { $set: { fallbackLock: true } },
-    { new: true }
+    { returnDocument: 'after' }
   )
     .populate('customerId')
     .populate('pharmacyId');
@@ -179,6 +179,11 @@ const executeFallbackReassignment = async (orderId, reason = 'PHARMACY_CONFIRMAT
 
     // Only restore old pharmacy inventory once new decrement succeeds
     await restoreInventory(oldPharmacyId, order.items);
+    for (const item of order.items) {
+      const stock = await PharmacyInventory.findOne({ pharmacyId: newPharmacyId, medicineId: item.medicineId });
+      item.batchNumber = stock.batchNumber;
+      item.expiryDate = stock.expiryDate;
+    }
 
     // 5. Update Order Document & Release Lock
     order.previousPharmacyId = oldPharmacyId;

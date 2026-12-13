@@ -7,8 +7,8 @@ const validate = require('../middleware/validate');
 const { authenticate, authorize } = require('../middleware/auth');
 
 router.get('/', medicineSearchValidator, validate, medicineController.searchMedicines);
-router.get('/emergency-essentials', medicineController.getEmergencyEssentials);
-router.get('/sos', medicineController.getEmergencyEssentials);
+router.get('/emergency-essentials', medicineSearchValidator, validate, medicineController.getEmergencyEssentials);
+router.get('/sos', medicineSearchValidator, validate, medicineController.getEmergencyEssentials);
 router.get('/categories', medicineController.getCategories);
 router.get('/popular', medicineController.getPopularMedicines);
 router.get('/:id/quote', param('id').isMongoId(),
@@ -16,7 +16,7 @@ router.get('/:id/quote', param('id').isMongoId(),
   query('lng').isFloat({ min: -180, max: 180 }).toFloat(),
   query('lat').isFloat({ min: -90, max: 90 }).toFloat(),
   validate, medicineController.getItemQuote);
-router.get('/:id', medicineController.getMedicineById);
+router.get('/:id', param('id').isMongoId(), medicineSearchValidator, validate, medicineController.getMedicineById);
 
 // Admin-only catalog modifications
 router.post('/', authenticate, authorize('ADMIN'), medicineValidator, validate, medicineController.createMedicine);

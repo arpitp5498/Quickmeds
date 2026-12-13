@@ -131,6 +131,7 @@ describe('End-to-End Order -> Pharmacy -> Rider -> Customer Pipeline Integration
     const medMrp = medicine.mrp || 135;
 
     await PharmacyInventory.create({
+      expiryDate: new Date(Date.now() + 90 * 86400000),
       pharmacyId: pharmacy._id,
       medicineId: medicine._id,
       stockQuantity: 50,

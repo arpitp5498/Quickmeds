@@ -1,7 +1,7 @@
 {
   "name": "medirush",
   "version": "1.0.0",
-  "description": "Medirush — Hyperlocal Quick-Delivery System for Urgent Medicines",
+  "description": "Medirush \u2014 Hyperlocal Quick-Delivery System for Urgent Medicines",
   "private": true,
   "scripts": {
     "client": "cd client && npm run dev",
@@ -17,6 +17,8 @@
   "devDependencies": {
     "concurrently": "^8.2.2"
   },
-  "dependencies": {
+  "dependencies": {},
+  "engines": {
+    "node": ">=22.12.0 <25"
   }
 }

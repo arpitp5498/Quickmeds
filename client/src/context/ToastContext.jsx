@@ -15,7 +15,7 @@ export const ToastProvider = ({ children }) => {
       const id = `${Date.now()}_${Math.random()}`;
       const newToast = { id, message, type };
 
-      setToasts((prev) => [...prev, newToast]);
+      setToasts((prev) => [...prev.slice(-1), newToast]);
 
       if (duration > 0) {
         setTimeout(() => {
@@ -33,6 +33,7 @@ export const ToastProvider = ({ children }) => {
         {toasts.map((toast) => (
           <div
             key={toast.id}
+            role={toast.type === 'error' ? 'alert' : 'status'}
             style={{
               ...toastStyles,
               borderLeft: `4px solid ${
@@ -77,13 +78,13 @@ export const ToastProvider = ({ children }) => {
 const containerStyles = {
   position: 'fixed',
   bottom: '24px',
-  right: '24px',
+  right: '16px',
   display: 'flex',
   flexDirection: 'column',
   gap: '10px',
   zIndex: 9999,
   maxWidth: '380px',
-  width: '100%'
+  width: 'min(380px, calc(100vw - 32px))'
 };
 
 const toastStyles = {

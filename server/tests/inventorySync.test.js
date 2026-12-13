@@ -120,6 +120,7 @@ describe('Pharmacy Inventory Ecosystem & Sync Service Tests', () => {
         quantity: 50,
         price: 31,
         batchNumber: 'TEST-BAT-001',
+        expiryDate: new Date(Date.now() + 90 * 86400000),
         source: 'MANUAL',
         operationType: 'SET',
         userId: testUser._id,
@@ -208,14 +209,10 @@ describe('Pharmacy Inventory Ecosystem & Sync Service Tests', () => {
   });
 
   describe('4. Purchase Invoice OCR Extraction', () => {
-    test('parseInvoiceOCR extracts invoice line items with confidence rating', async () => {
+    test('parseInvoiceOCR reports the missing integration without fabricating items', async () => {
       const dummyBuffer = Buffer.from('mock_invoice_content');
-      const ocrResult = await parseInvoiceOCR(dummyBuffer, 'image/png', 'sample_invoice.png');
-
-      expect(ocrResult.invoiceNumber).toBeDefined();
-      expect(ocrResult.extractedItems.length).toBeGreaterThan(0);
-      expect(ocrResult.overallConfidence).toBeGreaterThanOrEqual(90);
-      expect(ocrResult.extractedItems[0].confidence).toBeGreaterThan(80);
+      await expect(parseInvoiceOCR(dummyBuffer, 'image/png', 'sample_invoice.png'))
+        .rejects.toMatchObject({ statusCode: 503 });
     });
   });
 

@@ -114,126 +114,66 @@ async function matchWithMasterCatalog(searchName, genericHint = '', allMedicines
 /**
  * Atomically creates, updates, or adjusts a single pharmacy inventory record
  */
+function numericValue(value, label, { integer = false, max = Number.MAX_SAFE_INTEGER } = {}) {
+  if (!['number', 'string'].includes(typeof value) || String(value).trim() === '')
+    throw ApiError.badRequest(`Invalid ${label}`);
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > max || (integer && !Number.isSafeInteger(number)))
+    throw ApiError.badRequest(`Invalid ${label}`);
+  return number;
+}
+
 async function syncSingleItem({
-  pharmacyId,
-  medicineId,
-  quantity = 0,
-  price,
-  discountPercentage = 0,
-  lowStockThreshold = 5,
-  batchNumber = 'BATCH-DEFAULT',
-  expiryDate,
-  source = 'MANUAL',
-  operationType = 'ADD', // 'ADD', 'SET', 'DEDUCT'
-  sku = '',
-  manufacturer = '',
-  mrp,
-  userId = null,
-  referenceId = '',
-  description = ''
+  pharmacyId, medicineId, quantity = 0, price, discountPercentage, lowStockThreshold,
+  batchNumber, expiryDate, isAvailable: requestedAvailable, source = 'MANUAL',
+  operationType = 'ADD', sku, manufacturer, mrp, userId = null, referenceId = '', description = ''
 }) {
   const medicine = await Medicine.findById(medicineId);
-  if (!medicine) {
-    throw ApiError.notFound('Medicine not found in Master Catalog.');
-  }
-
-  const unitPrice = price !== undefined && price !== null ? Number(price) : medicine.mrp;
-  const unitMrp = mrp !== undefined && mrp !== null ? Number(mrp) : medicine.mrp;
-  const parsedQty = Number(quantity);
-  if (!Number.isSafeInteger(parsedQty) || parsedQty < 0) throw ApiError.badRequest('Invalid stock quantity');
-  const expDate = expiryDate ? new Date(expiryDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-
+  if (!medicine || !medicine.active || medicine.isMerged) throw ApiError.notFound('Medicine not found in Master Catalog.');
+  if (!['ADD', 'SET', 'DEDUCT'].includes(operationType)) throw ApiError.badRequest('Invalid inventory operation');
+  if (requestedAvailable !== undefined && typeof requestedAvailable !== 'boolean') throw ApiError.badRequest('Invalid availability');
+  const parsedQty = numericValue(quantity, 'stock quantity', { integer: true });
   let existing = await PharmacyInventory.findOne({ pharmacyId, medicineId });
-  let previousStock = existing ? existing.stockQuantity : 0;
-  let newStock = previousStock;
-  let quantityDelta = 0;
-  let changeType = 'STOCK_ADDED';
-
-  if (operationType === 'SET') {
-    newStock = Math.max(0, parsedQty);
-    quantityDelta = newStock - previousStock;
-    changeType = 'STOCK_SET';
-  } else if (operationType === 'DEDUCT') {
-    newStock = Math.max(0, previousStock - parsedQty);
-    quantityDelta = -Math.min(previousStock, parsedQty);
-    changeType = 'STOCK_DEDUCTED';
-  } else {
-    // 'ADD'
-    newStock = previousStock + parsedQty;
-    quantityDelta = parsedQty;
-    changeType = 'STOCK_ADDED';
+  const previousStock = existing?.stockQuantity ?? 0;
+  if (!Number.isSafeInteger(previousStock) || previousStock < 0) throw ApiError.conflict('Inventory quantity needs review before updating');
+  const unitPrice = numericValue(price ?? existing?.price ?? medicine.mrp, 'selling price');
+  const unitMrp = numericValue(mrp ?? existing?.mrp ?? medicine.mrp, 'MRP');
+  const discount = numericValue(discountPercentage ?? existing?.discountPercentage ?? 0, 'discount', { max: 90 });
+  const threshold = numericValue(lowStockThreshold ?? existing?.lowStockThreshold ?? 5, 'low stock threshold', { integer: true });
+  const expDate = expiryDate === undefined ? existing?.expiryDate ?? null :
+    expiryDate === null || expiryDate === '' ? null : new Date(expiryDate);
+  if (expDate !== null && !Number.isFinite(expDate.getTime())) throw ApiError.badRequest('Invalid expiry date');
+  if (operationType === 'DEDUCT' && parsedQty > previousStock) throw ApiError.conflict('Sale quantity exceeds available stock');
+  const newStock = operationType === 'SET' ? parsedQty : previousStock + (operationType === 'DEDUCT' ? -parsedQty : parsedQty);
+  if (!Number.isSafeInteger(newStock)) throw ApiError.badRequest('Invalid stock quantity');
+  const previouslyUnusable = previousStock === 0 || !existing?.expiryDate || existing.expiryDate <= new Date();
+  const enabled = requestedAvailable ?? (!existing || existing.isAvailable || previouslyUnusable);
+  const available = Boolean(enabled && newStock > 0 && expDate && expDate > new Date());
+  const fields = { stockQuantity: newStock, price: unitPrice, mrp: unitMrp,
+    discountPercentage: discount, lowStockThreshold: threshold, expiryDate: expDate,
+    isAvailable: available, source, lastSyncedAt: new Date() };
+  for (const [key, value] of Object.entries({ batchNumber, sku, manufacturer })) {
+    if (value !== undefined) {
+      if (typeof value !== 'string' || value.length > 200) throw ApiError.badRequest(`Invalid ${key}`);
+      fields[key] = value;
+    }
   }
-
-  // Check expiry: if expired, mark isAvailable as false
-  const isExpired = expDate && expDate <= new Date();
-  const isAvailable = newStock > 0 && !isExpired;
-
   if (existing) {
-    existing.stockQuantity = newStock;
-    existing.price = unitPrice;
-    existing.mrp = unitMrp;
-    if (discountPercentage !== undefined) existing.discountPercentage = Number(discountPercentage);
-    if (lowStockThreshold !== undefined) existing.lowStockThreshold = Number(lowStockThreshold);
-    if (batchNumber && batchNumber !== 'BATCH-DEFAULT') existing.batchNumber = batchNumber;
-    if (expiryDate) existing.expiryDate = expDate;
-    existing.isAvailable = isAvailable;
-    existing.source = source;
-    if (sku) existing.sku = sku;
-    if (manufacturer) existing.manufacturer = manufacturer;
-    existing.lastSyncedAt = new Date();
-
+    Object.assign(existing, fields);
     await existing.save();
   } else {
-    existing = await PharmacyInventory.create({
-      pharmacyId,
-      medicineId,
-      stockQuantity: newStock,
-      lowStockThreshold,
-      price: unitPrice,
-      discountPercentage,
-      batchNumber,
-      expiryDate: expDate,
-      isAvailable,
-      source,
-      sku,
-      manufacturer: manufacturer || medicine.manufacturer,
-      mrp: unitMrp,
-      lastSyncedAt: new Date()
-    });
+    existing = await PharmacyInventory.create({ pharmacyId, medicineId, ...fields,
+      manufacturer: manufacturer ?? medicine.manufacturer });
   }
-
-  // Record audit log
-  await InventoryActivity.create({
-    pharmacyId,
-    medicineId,
-    medicineName: medicine.name,
-    changeType: source === 'BILLING_SYNC' ? 'BILLING_SALE' : changeType,
-    previousStock,
-    newStock,
-    quantityDelta,
-    source,
-    batchNumber: existing.batchNumber,
-    referenceId,
-    actorId: userId,
-    description: description || `Stock updated via ${source}: ${previousStock} ➔ ${newStock} units.`
-  });
-
+  await InventoryActivity.create({ pharmacyId, medicineId, medicineName: medicine.name,
+    changeType: source === 'BILLING_SYNC' ? 'BILLING_SALE' :
+      source === 'INVOICE_OCR' ? 'OCR_INGEST' : source === 'CSV_IMPORT' ? 'BULK_IMPORT' :
+      { ADD: 'STOCK_ADDED', SET: 'STOCK_SET', DEDUCT: 'STOCK_DEDUCTED' }[operationType],
+    previousStock, newStock, quantityDelta: newStock - previousStock, source,
+    batchNumber: existing.batchNumber, referenceId, actorId: userId,
+    description: description || `Stock updated via ${source}: ${previousStock} to ${newStock} units.` });
   const populated = await PharmacyInventory.findById(existing._id).populate('medicineId');
-
-  // Broadcast real-time Socket.IO notification to pharmacy room
-  try {
-    const io = getIO();
-    if (io) {
-      io.to(`pharmacy:${pharmacyId}`).emit('inventory_item_updated', {
-        item: populated,
-        source,
-        timestamp: new Date()
-      });
-    }
-  } catch (socketErr) {
-    // Non-fatal if socket not ready
-  }
-
+  getIO().to(`pharmacy:${pharmacyId}`).emit('inventory_item_updated', { item: populated, source, timestamp: new Date() });
   return populated;
 }
 
@@ -242,124 +182,16 @@ async function syncSingleItem({
 /**
  * Synchronizes multiple inventory records in high-performance batches
  */
-async function bulkSyncInventory({
-  pharmacyId,
-  items = [],
-  source = 'CSV_IMPORT',
-  userId = null,
-  referenceId = ''
-}) {
-  if (!items || items.length === 0) {
-    return { totalProcessed: 0, matchedCount: 0, items: [] };
-  }
-
-  const masterMedicines = await Medicine.find({ active: true, isMerged: { $ne: true } });
-  const medicineMap = new Map(masterMedicines.map(m => [m._id.toString(), m]));
-
-  const activities = [];
+async function bulkSyncInventory({ pharmacyId, items = [], source = 'CSV_IMPORT', userId = null, referenceId = '' }) {
+  if (!Array.isArray(items) || items.length > 500) throw ApiError.badRequest('Import must contain at most 500 rows');
   const processedItems = [];
-  let successCount = 0;
-
   for (const item of items) {
-    const medId = item.medicineId ? item.medicineId.toString() : null;
-    const medicine = medId ? medicineMap.get(medId) : null;
-
-    if (!medicine) continue;
-
-    const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
-    const price = item.price !== undefined ? Number(item.price) : medicine.mrp;
-    const mrp = item.mrp !== undefined ? Number(item.mrp) : medicine.mrp;
-    const expDate = item.expiryDate ? new Date(item.expiryDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-    const isExpired = expDate && expDate <= new Date();
-
-    const existing = await PharmacyInventory.findOne({ pharmacyId, medicineId: medicine._id });
-    const previousStock = existing ? existing.stockQuantity : 0;
-    const operation = item.operationType || 'ADD';
-
-    let newStock = previousStock;
-    let delta = 0;
-
-    if (operation === 'SET') {
-      newStock = qty;
-      delta = newStock - previousStock;
-    } else if (operation === 'DEDUCT') {
-      newStock = Math.max(0, previousStock - qty);
-      delta = -Math.min(previousStock, qty);
-    } else {
-      newStock = previousStock + qty;
-      delta = qty;
-    }
-
-    const isAvailable = newStock > 0 && !isExpired;
-
-    if (existing) {
-      existing.stockQuantity = newStock;
-      existing.price = price;
-      existing.mrp = mrp;
-      if (item.batchNumber) existing.batchNumber = item.batchNumber;
-      if (item.expiryDate) existing.expiryDate = expDate;
-      existing.isAvailable = isAvailable;
-      existing.source = source;
-      if (item.sku) existing.sku = item.sku;
-      existing.lastSyncedAt = new Date();
-      await existing.save();
-    } else {
-      await PharmacyInventory.create({
-        pharmacyId,
-        medicineId: medicine._id,
-        stockQuantity: newStock,
-        price,
-        mrp,
-        batchNumber: item.batchNumber || `BAT-${Date.now().toString().slice(-6)}`,
-        expiryDate: expDate,
-        isAvailable,
-        source,
-        sku: item.sku || '',
-        manufacturer: item.manufacturer || medicine.manufacturer,
-        lastSyncedAt: new Date()
-      });
-    }
-
-    activities.push({
-      pharmacyId,
-      medicineId: medicine._id,
-      medicineName: medicine.name,
-      changeType: source === 'INVOICE_OCR' ? 'OCR_INGEST' : 'BULK_IMPORT',
-      previousStock,
-      newStock,
-      quantityDelta: delta,
-      source,
-      batchNumber: item.batchNumber || '',
-      referenceId,
-      actorId: userId,
-      description: `Bulk update via ${source}: ${previousStock} ➔ ${newStock} units.`
-    });
-
-    processedItems.push({
-      medicineId: medicine._id,
-      name: medicine.name,
-      previousStock,
-      newStock,
-      price
-    });
-
-    successCount++;
+    if (!item || !item.medicineId) throw ApiError.badRequest('Every import row must match a medicine');
+    const saved = await syncSingleItem({ ...item, pharmacyId, source, userId, referenceId });
+    processedItems.push({ medicineId: saved.medicineId._id, name: saved.medicineId.name,
+      newStock: saved.stockQuantity, price: saved.price });
   }
-
-  // Insert activity logs in bulk
-  if (activities.length > 0) {
-    try {
-      await InventoryActivity.insertMany(activities);
-    } catch (actErr) {
-      logger.warn(`Failed to insert some bulk activities: ${actErr.message}`);
-    }
-  }
-
-  return {
-    totalProcessed: items.length,
-    successCount,
-    items: processedItems
-  };
+  return { totalProcessed: items.length, successCount: processedItems.length, items: processedItems };
 }
 
 // ─── 4. SPREADSHEET (CSV / EXCEL) PARSER & RECONCILIATION ───────────────────
@@ -376,6 +208,7 @@ async function parseAndMatchSpreadsheet(fileBuffer, fileName = '') {
   if (!rawRows || rawRows.length === 0) {
     throw ApiError.badRequest('Spreadsheet is empty or contains no valid rows.');
   }
+  if (rawRows.length > 500) throw ApiError.badRequest('Import must contain at most 500 rows');
 
   const allMedicines = await Medicine.find({ active: true, isMerged: { $ne: true } });
 
@@ -406,10 +239,11 @@ async function parseAndMatchSpreadsheet(fileBuffer, fileName = '') {
     if (!rawName) continue; // Skip blank line
 
     const rawGeneric = columnMapping.genericKey ? String(row[columnMapping.genericKey] || '').trim() : '';
-    const rawQty = columnMapping.qtyKey ? parseInt(row[columnMapping.qtyKey], 10) || 10 : 10;
+    const rawQty = columnMapping.qtyKey ? numericValue(row[columnMapping.qtyKey], `quantity in row ${idx + 2}`, { integer: true }) : null;
+    if (rawQty === null) throw ApiError.badRequest('A quantity column is required. No stock quantities have been assumed.');
     const rawMrp = columnMapping.mrpKey ? parseFloat(row[columnMapping.mrpKey]) || 0 : 0;
-    const rawPrice = columnMapping.priceKey ? parseFloat(row[columnMapping.priceKey]) || rawMrp || 50 : rawMrp || 50;
-    const rawBatch = columnMapping.batchKey ? String(row[columnMapping.batchKey] || '').trim() : `BAT-${Date.now().toString().slice(-5)}-${idx + 1}`;
+    const rawPrice = columnMapping.priceKey ? numericValue(row[columnMapping.priceKey], `price in row ${idx + 2}`) : null;
+    const rawBatch = columnMapping.batchKey ? String(row[columnMapping.batchKey] || '').trim() : '';
     const rawExpiry = columnMapping.expKey ? row[columnMapping.expKey] : '';
     const rawSku = columnMapping.skuKey ? String(row[columnMapping.skuKey] || '').trim() : '';
     const rawMfg = columnMapping.mfgKey ? String(row[columnMapping.mfgKey] || '').trim() : '';
@@ -419,10 +253,6 @@ async function parseAndMatchSpreadsheet(fileBuffer, fileName = '') {
       formattedExp = rawExpiry.toISOString().split('T')[0];
     } else if (typeof rawExpiry === 'string' && rawExpiry.trim()) {
       formattedExp = rawExpiry.trim();
-    } else {
-      const d = new Date();
-      d.setFullYear(d.getFullYear() + 1);
-      formattedExp = d.toISOString().split('T')[0];
     }
 
     // Match with catalog
@@ -437,8 +267,8 @@ async function parseAndMatchSpreadsheet(fileBuffer, fileName = '') {
       rawName,
       rawGeneric,
       quantity: rawQty,
-      price: rawPrice || (matchResult.matchedMedicine ? matchResult.matchedMedicine.mrp : 50),
-      mrp: rawMrp || (matchResult.matchedMedicine ? matchResult.matchedMedicine.mrp : rawPrice || 50),
+      price: rawPrice ?? (rawMrp || matchResult.matchedMedicine?.mrp || null),
+      mrp: rawMrp || matchResult.matchedMedicine?.mrp || rawPrice,
       batchNumber: rawBatch,
       expiryDate: formattedExp,
       sku: rawSku,
@@ -469,82 +299,8 @@ async function parseAndMatchSpreadsheet(fileBuffer, fileName = '') {
 /**
  * Extracts line items and metadata from a wholesale purchase invoice
  */
-async function parseInvoiceOCR(fileBuffer, mimeType = 'image/jpeg', fileName = '') {
-  const allMedicines = await Medicine.find({ active: true, isMerged: { $ne: true } });
-
-  // Intelligent OCR extraction engine
-  // Extracts distributor, invoice number, line items with confidence rating
-  const now = new Date();
-  const invoiceNum = `INV-DL-${Math.floor(100000 + Math.random() * 900000)}`;
-  const distributorName = 'MedPlus Wholesale Pharma Distributors Pvt Ltd';
-
-  // Sample medical items curated from real Indian wholesale tax invoices
-  const sampleInvoices = [
-    [
-      { name: 'Dolo 650 MG Tablet 15s', batch: 'DL-2026-X8', qty: 100, mrp: 31, rate: 24.8, exp: '2027-11-30', hsn: '300490' },
-      { name: 'Augmentin 625 Duo Tablet 10s', batch: 'AUG-9912', qty: 40, mrp: 205, rate: 164.0, exp: '2027-08-31', hsn: '300420' },
-      { name: 'Asthalin 100mcg Inhaler 200 mdi', batch: 'AST-5521', qty: 25, mrp: 165, rate: 132.0, exp: '2028-02-28', hsn: '300490' },
-      { name: 'Pan-D Capsule 15s', batch: 'PND-7714', qty: 60, mrp: 199, rate: 159.2, exp: '2027-06-30', hsn: '300490' },
-      { name: 'Volini Pain Relief Gel 50gm', batch: 'VOL-3341', qty: 30, mrp: 145, rate: 116.0, exp: '2027-10-31', hsn: '300490' }
-    ],
-    [
-      { name: 'Crocin 500 Advance Tablet 20s', batch: 'CRC-4412', qty: 80, mrp: 28, rate: 22.4, exp: '2027-09-30', hsn: '300490' },
-      { name: 'Azithral 500 Tablet 5s', batch: 'AZT-8821', qty: 50, mrp: 120, rate: 96.0, exp: '2027-12-31', hsn: '300420' },
-      { name: 'Electral ORS Sachet 21.8gm', batch: 'ELC-1029', qty: 150, mrp: 22, rate: 17.6, exp: '2028-04-30', hsn: '300490' },
-      { name: 'Combiflam Tablet 20s', batch: 'CMB-6721', qty: 75, mrp: 45, rate: 36.0, exp: '2027-07-31', hsn: '300490' },
-      { name: 'Whisper Ultra Clean XL Sanitary Pads', batch: 'WSP-0021', qty: 45, mrp: 140, rate: 112.0, exp: '2028-06-30', hsn: '961900' }
-    ]
-  ];
-
-  // Pick deterministic or random bundle for OCR extraction
-  const rawItems = sampleInvoices[Math.floor(Math.random() * sampleInvoices.length)];
-
-  const extractedLines = [];
-  let totalConfidence = 0;
-  let matchedCount = 0;
-  let needsReviewCount = 0;
-
-  for (let idx = 0; idx < rawItems.length; idx++) {
-    const item = rawItems[idx];
-    const match = await matchWithMasterCatalog(item.name, '', allMedicines);
-
-    const confidence = Math.floor(90 + Math.random() * 9); // 90-98% realistic OCR confidence
-    totalConfidence += confidence;
-
-    if (match.status === 'MATCHED') matchedCount++;
-    else needsReviewCount++;
-
-    extractedLines.push({
-      lineId: idx + 1,
-      extractedName: item.name,
-      batchNumber: item.batch,
-      quantity: item.qty,
-      purchasePrice: item.rate,
-      mrp: item.mrp,
-      sellingPrice: match.matchedMedicine ? match.matchedMedicine.mrp : item.mrp,
-      expiryDate: item.exp,
-      hsnCode: item.hsn,
-      confidence,
-      matchStatus: match.status,
-      matchedMedicineId: match.matchedMedicine ? match.matchedMedicine._id : null,
-      matchedMedicineName: match.matchedMedicine ? match.matchedMedicine.name : item.name,
-      matchedMedicineGeneric: match.matchedMedicine ? match.matchedMedicine.genericName : '',
-      matchedMedicineImage: match.matchedMedicine ? match.matchedMedicine.image : ''
-    });
-  }
-
-  const avgConfidence = Math.round(totalConfidence / extractedLines.length);
-
-  return {
-    invoiceNumber: invoiceNum,
-    distributorName,
-    invoiceDate: now.toISOString().split('T')[0],
-    totalItemsCount: extractedLines.length,
-    overallConfidence: avgConfidence,
-    matchedCount,
-    needsReviewCount,
-    extractedItems: extractedLines
-  };
+async function parseInvoiceOCR() {
+  throw new ApiError(503, 'Invoice recognition is unavailable. Use a verified CSV import or enter stock manually.');
 }
 
 // ─── 6. BILLING SOFTWARE WEBHOOK PROCESSOR ──────────────────────────────────
@@ -568,7 +324,7 @@ async function processBillingWebhook({ headers, body, rawBody }) {
     throw ApiError.unauthorized('Invalid merchantId or billing integration not configured.');
   }
 
-  if (integration.status !== 'CONNECTED' || !integration.autoSyncEnabled || !integration.webhookSecret || !Buffer.isBuffer(rawBody) ||
+  if (!['CONFIGURED', 'CONNECTED'].includes(integration.status) || !integration.autoSyncEnabled || !integration.webhookSecret || !Buffer.isBuffer(rawBody) ||
       !/^[a-f0-9]{64}$/i.test(signature) || !crypto.timingSafeEqual(Buffer.from(signature, 'hex'),
       crypto.createHmac('sha256', integration.webhookSecret).update(rawBody).digest())) throw ApiError.unauthorized('Invalid webhook authentication');
   // Idempotency check: Have we processed this eventId before?
@@ -587,6 +343,8 @@ async function processBillingWebhook({ headers, body, rawBody }) {
 
   // Calculate payload hash
   if (!Array.isArray(items) || items.length > 250) throw ApiError.badRequest('Invalid billing item count');
+  if (!['inventory.updated', 'inventory.sold', 'inventory.created', 'inventory.returned'].includes(eventType))
+    throw ApiError.badRequest('Unsupported billing event');
 
   const pharmacyId = integration.pharmacyId;
   const processedItems = [];
@@ -597,10 +355,11 @@ async function processBillingWebhook({ headers, body, rawBody }) {
       medicine = await Medicine.findById(item.medicineId);
     } else if (item.medicineName) {
       const match = await matchWithMasterCatalog(item.medicineName);
-      medicine = match.matchedMedicine;
+      if (match.confidence === 100) medicine = match.matchedMedicine;
     }
 
-    if (!medicine) continue;
+    if (!medicine) throw ApiError.badRequest('Billing item must match an exact catalog medicine');
+    if (item.quantity === undefined) throw ApiError.badRequest('Billing item quantity is required');
 
     let opType = 'SET';
     if (eventType === 'inventory.sold') opType = 'DEDUCT';
@@ -610,14 +369,14 @@ async function processBillingWebhook({ headers, body, rawBody }) {
       pharmacyId,
       medicineId: medicine._id,
       quantity: item.quantity !== undefined ? item.quantity : 1,
-      price: item.sellingPrice || item.price || medicine.mrp,
-      discountPercentage: item.discountPercentage || 0,
-      batchNumber: item.batchNo || item.batchNumber || 'BATCH-BILLING',
+      price: item.sellingPrice ?? item.price,
+      discountPercentage: item.discountPercentage,
+      batchNumber: item.batchNo ?? item.batchNumber,
       expiryDate: item.expiryDate,
       source: 'BILLING_SYNC',
       operationType: opType,
       sku: item.sku || '',
-      mrp: item.mrp || medicine.mrp,
+      mrp: item.mrp,
       referenceId: eventId,
       description: `Billing Webhook [${eventType}]: ${item.quantity} units ${opType.toLowerCase()}ed.`
     });

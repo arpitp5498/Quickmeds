@@ -4,6 +4,7 @@ const logger = require('../utils/logger');
 
 const errorHandler = (err, req, res, next) => {
   let error = err;
+  const publicServiceMessage = err instanceof ApiError && err.statusCode === 503;
 
   // Transform non-ApiError into ApiError
   if (!(error instanceof ApiError)) {
@@ -17,6 +18,10 @@ const errorHandler = (err, req, res, next) => {
     }
 
     // Mongoose duplicate key error (code 11000)
+    if (err.name === 'VersionError') {
+      message = 'This record changed while you were editing. Refresh and try again.';
+      statusCode = 409;
+    }
     if (err.code === 11000) {
       const field = Object.keys(err.keyValue || {})[0] || 'field';
       message = `A record with this ${field} already exists.`;
@@ -54,14 +59,14 @@ const errorHandler = (err, req, res, next) => {
   // Log error
   logger.error(error.message, {
     statusCode: error.statusCode,
-    path: req.originalUrl,
+    path: req.path,
     method: req.method,
     ip: req.ip
   });
 
   const response = {
     success: false,
-    message: error.statusCode >= 500 && env.NODE_ENV === 'production' ? 'Service temporarily unavailable' : error.message,
+    message: error.statusCode >= 500 && env.NODE_ENV === 'production' && !publicServiceMessage ? 'Service temporarily unavailable' : error.message,
     errors: error.errors || []
   };
 

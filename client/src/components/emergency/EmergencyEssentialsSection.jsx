@@ -1,4 +1,4 @@
-import { stockLabel } from '../../utils/medicineStock';
+import { deliveryAvailability } from '../../utils/medicineStock';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -24,6 +24,7 @@ import Card from '../ui/Card';
 import Badge from '../ui/Badge';
 import Skeleton from '../ui/Skeleton';
 import { getMedicineImage } from '../../utils/medicineImages';
+import './sos.css';
 
 const CATEGORY_META = {
   MENSTRUAL_CARE: {
@@ -60,20 +61,30 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
   });
   const [allMedicines, setAllMedicines] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [selectedIds, setSelectedIds] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
   const [buildingOrder, setBuildingOrder] = useState(false);
 
-  const { addToCart } = useCart();
+  const { addToCart, getItemQuantity } = useCart();
   const { location } = useLocation();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
   useEffect(() => {
+    let current = true;
+    const controller = new AbortController();
     const fetchSOSData = async () => {
       try {
         setLoading(true);
-        const res = await api.get('/medicines/emergency-essentials');
+        setLoadError('');
+        setSelectedIds({});
+        const res = await api.get('/medicines/emergency-essentials', {
+          params: { lng: location.lng, lat: location.lat }, signal: controller.signal
+        });
+        if (!current) return;
+        if (!Array.isArray(res.data?.medicines)) throw new Error('Availability response is incomplete.');
         if (res.success && res.data) {
           if (res.data.categories) {
             setCategoriesData(res.data.categories);
@@ -81,14 +92,15 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
           setAllMedicines(res.data.medicines || []);
         }
       } catch (err) {
-        console.warn('Could not fetch SOS emergency data:', err);
+        if (current) setLoadError('We couldn’t check availability. Please try again.');
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     };
 
     fetchSOSData();
-  }, []);
+    return () => { current = false; controller.abort(); };
+  }, [location.lng, location.lat, retry]);
 
   // Filter medicines by optional quick search term
   const filterList = (items) => {
@@ -108,7 +120,7 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
       if (next[id]) {
         delete next[id];
       } else {
-        next[id] = true;
+        next[id] = 1;
       }
       return next;
     });
@@ -121,8 +133,8 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
   const selectedCount = selectedList.length;
 
   const totalEstimatedPrice = useMemo(() => {
-    return selectedList.reduce((sum, item) => sum + (item.lowestPrice || item.mrp || 0), 0);
-  }, [selectedList]);
+    return selectedList.reduce((sum, item) => sum + (item.lowestPrice ?? item.mrp ?? 0) * selectedIds[item._id], 0);
+  }, [selectedList, selectedIds]);
 
   const handleBuildOrder = async () => {
     if (selectedCount === 0) return;
@@ -133,8 +145,11 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
 
       for (const item of selectedList) {
         const unitPrice = item.lowestPrice || item.mrp;
-        const success = await addToCart(item, 1, unitPrice);
-        if (success) successCount++;
+        const success = await addToCart(item, selectedIds[item._id], unitPrice);
+        if (success) {
+          successCount++;
+          setSelectedIds(previous => { const next = { ...previous }; delete next[item._id]; return next; });
+        }
       }
 
       if (successCount > 0) {
@@ -153,6 +168,9 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
 
   return (
     <div className={`sos-container ${className}`} style={{ marginBottom: '2.5rem' }}>
+      {loadError && <div role="alert" style={{ padding: '1rem' }}>
+        <p>{loadError}</p><Button onClick={() => setRetry(value => value + 1)} variant="outline">Retry availability</Button>
+      </div>}
       {/* Header Card */}
       <div
         style={{
@@ -248,7 +266,7 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
             const items = filterList(rawItems);
             const Icon = meta.icon;
 
-            if (items.length === 0 && searchTerm) return null;
+            if (items.length === 0) return null;
 
             return (
               <Card
@@ -308,19 +326,21 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 290px), 1fr))',
                     gap: '14px'
                   }}
                 >
                   {items.map((item) => {
                     const isSelected = !!selectedIds[item._id];
                     const itemPrice = item.lowestPrice || item.mrp;
+                    const delivery = deliveryAvailability(item, getItemQuantity(item._id) + (selectedIds[item._id] || 1));
+                    const selectable = !loading && !loadError && delivery.available;
+                    const maxQuantity = Math.max(1, Math.min(100, Math.max(0, ...(item.deliveryOptions || []).map(o => o.maxQuantity))) - getItemQuantity(item._id));
 
                     return (
                       <div
                         key={item._id}
-                        aria-disabled={stockLabel(item) !== 'In Stock'}
-                        onClick={() => stockLabel(item) === 'In Stock' && toggleSelect(item._id)}
+                        className="sos-product"
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -337,10 +357,13 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
                         }}
                       >
                         {/* Checkbox Control */}
-                        <div
+                        <button
+                          type="button" aria-label={`Select ${item.name}`} aria-pressed={isSelected}
+                          disabled={!selectable && !isSelected || buildingOrder}
+                          onClick={() => toggleSelect(item._id)}
                           style={{
-                            width: '24px',
-                            height: '24px',
+                            width: '44px',
+                            height: '44px',
                             borderRadius: '6px',
                             backgroundColor: isSelected ? meta.color : '#ffffff',
                             border: `2px solid ${isSelected ? meta.color : 'var(--border-medium)'}`,
@@ -353,10 +376,11 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
                           }}
                         >
                           {isSelected && <Check size={16} strokeWidth={3} />}
-                        </div>
+                        </button>
 
                         {/* Slightly Larger Visual Thumbnail (58px) */}
                         <div
+                          className="sos-product-image"
                           style={{
                             width: '58px',
                             height: '58px',
@@ -397,12 +421,12 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
                             {item.name}
                           </h4>
 
-                          <div style={{ display: 'flex', alignItems: 'center', justifyBetween: 'space-between', gap: '8px', marginTop: '4px' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '4px' }}>
                             <span style={{ fontSize: '0.875rem', fontWeight: 800, color: meta.color }}>
                               ₹{itemPrice}
                             </span>
                             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              {stockLabel(item) === 'In Stock' ? item.strength || item.genericName : stockLabel(item)}
+                              {delivery.label}
                             </span>
                             <div style={{ marginLeft: 'auto' }}>
                               {item.requiresPrescription ? (
@@ -412,6 +436,17 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
                               )}
                             </div>
                           </div>
+                          {isSelected && <label style={{ marginTop: '8px', fontSize: '0.875rem' }}>
+                            Quantity
+                            <input type="number" aria-label={`Quantity for ${item.name}`} min="1"
+                              max={maxQuantity}
+                              value={selectedIds[item._id]} disabled={buildingOrder}
+                              onChange={event => {
+                                const qty = Number(event.target.value);
+                                if (Number.isSafeInteger(qty) && qty > 0 && qty <= 100 && deliveryAvailability(item, qty + getItemQuantity(item._id)).available)
+                                  setSelectedIds(previous => ({ ...previous, [item._id]: qty }));
+                              }} style={{ width: '64px', minHeight: '44px', marginLeft: '8px' }} />
+                          </label>}
                         </div>
                       </div>
                     );
@@ -424,13 +459,13 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
       )}
 
       {/* Sticky Bottom Action Bar */}
-      <div
+      {selectedCount > 0 ? <div
         style={{
           position: 'sticky',
           bottom: '16px',
           zIndex: 90,
           marginTop: '1.75rem',
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--bg-card)',
           border: '1.5px solid var(--primary-600)',
           borderRadius: 'var(--radius-xl)',
           padding: '1rem 1.25rem',
@@ -476,7 +511,8 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
         <Button
           variant="primary"
           size="lg"
-          disabled={selectedCount === 0 || buildingOrder}
+          disabled={loading || !!loadError || buildingOrder || selectedList.some(item =>
+            !deliveryAvailability(item, getItemQuantity(item._id) + selectedIds[item._id]).available)}
           loading={buildingOrder}
           onClick={handleBuildOrder}
           icon={ShoppingBag}
@@ -488,7 +524,10 @@ const EmergencyEssentialsSection = ({ className = '' }) => {
         >
           {selectedCount > 0 ? `Build SOS Order — ${selectedCount} Items` : 'Select Items'}
         </Button>
-      </div>
+      </div> : <p style={{ marginTop: '1.25rem', color: 'var(--text-muted)' }} role="status">
+        {loading ? 'Checking local stock…' : searchTerm && !allMedicines.some(item => filterList([item]).length)
+          ? 'No matching essentials found.' : 'Select available essentials above to see your subtotal.'}
+      </p>}
 
       {/* Safety Disclaimer Notice */}
       <div

@@ -41,7 +41,7 @@ const pharmacyInventorySchema = new mongoose.Schema(
     },
     expiryDate: {
       type: Date,
-      default: () => new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) // 1 year default
+      default: null // An expiry date must come from the actual batch.
     },
     isAvailable: {
       type: Boolean,
@@ -80,7 +80,7 @@ const pharmacyInventorySchema = new mongoose.Schema(
     }
   },
   {
-    timestamps: true
+    timestamps: true, optimisticConcurrency: true
   }
 );
 

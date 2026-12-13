@@ -105,21 +105,19 @@ const connectBilling = async (req, res, next) => {
         merchantId: merchantId || `MERCHANT-${pharmacyId.toString().slice(-6).toUpperCase()}`,
         apiKey: generatedApiKey,
         webhookSecret: generatedSecret,
-        status: 'CONNECTED',
-        lastSyncAt: new Date()
+        status: 'CONFIGURED'
       });
     } else {
       if (provider) integration.provider = provider;
       if (merchantId) integration.merchantId = merchantId;
-      integration.status = status;
-      integration.lastSyncAt = new Date();
+      integration.status = status === 'DISCONNECTED' ? 'DISCONNECTED' : 'CONFIGURED';
       await integration.save();
     }
 
     return ApiResponse.success(
       res,
       { integration },
-      'Billing software connected successfully. Live inventory synchronization enabled.'
+      'Webhook settings saved. Configure your billing provider to send signed events. A connection is confirmed after the first successful sync.'
     );
   } catch (error) {
     next(error);

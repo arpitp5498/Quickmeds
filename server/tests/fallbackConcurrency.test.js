@@ -105,6 +105,7 @@ describe('Adversarial Fallback Routing & Concurrency Verification', () => {
 
       // Create stock for test medicine
       await PharmacyInventory.create({
+        expiryDate: new Date(Date.now() + 90 * 86400000),
         pharmacyId: p._id,
         medicineId: testMedicine._id,
         stockQuantity: initialStockPerPharmacy,

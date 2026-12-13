@@ -45,7 +45,7 @@ const mongoose = require('mongoose');
 
 // Connect to Database
 connectDB().catch((err) => {
-  console.warn('[MongoDB] Initial connection attempt deferred:', err.message);
+  console.warn('[MongoDB] Initial connection attempt deferred:', err.name);
 });
 
 // Middleware to ensure DB connection is ready before handling requests (vital for Vercel serverless)
@@ -158,6 +158,7 @@ app.use('/api/lab-tests', labRoutes);
 app.use('/api/ambulance', ambulanceRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/promotions', promotionRoutes);
+app.use('/api/maintenance', require('./routes/maintenanceRoutes'));
 
 
 

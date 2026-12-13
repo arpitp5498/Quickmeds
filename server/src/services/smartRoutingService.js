@@ -5,6 +5,7 @@
 
 const Pharmacy = require('../models/Pharmacy');
 const PharmacyInventory = require('../models/PharmacyInventory');
+const { stockFilter, eligiblePharmacy } = require('./purchasableInventory');
 const { calculateDistance, calculateDeliveryFee } = require('../utils/geo');
 
 // Configurable Scoring Weights (QuickMeds Standard)
@@ -185,8 +186,9 @@ const generateExplanation = (plan, type = 'SINGLE_STORE') => {
 async function findDeliveryPharmacies(lng, lat, maxDistanceKm = DEFAULT_MAX_DISTANCE_KM, excludePharmacyIds = []) {
   // 1. Fetch verified, open pharmacies within radius
   const query = {
-    verificationStatus: 'VERIFIED', isDemo: { $ne: true },
-    isOpen: true
+    ...eligiblePharmacy,
+    deliveryAvailable: { $ne: false },
+    'operatingHours.isOpenToday': { $ne: false }
   };
 
   const formattedExcludeIds = excludePharmacyIds.map(id => id?.toString ? id.toString() : String(id));
@@ -202,7 +204,9 @@ async function findDeliveryPharmacies(lng, lat, maxDistanceKm = DEFAULT_MAX_DIST
     const [storeLng, storeLat] = pharmacy.location.coordinates;
     return calculateDistance(lat, lng, storeLat, storeLng);
   };
-  return nearby.sort((a, b) => distanceToCustomer(a) - distanceToCustomer(b)).slice(0, 15);
+  return nearby.filter(p => Number.isFinite(p.serviceRadiusKm) && p.serviceRadiusKm > 0 &&
+    distanceToCustomer(p) <= p.serviceRadiusKm)
+    .sort((a, b) => distanceToCustomer(a) - distanceToCustomer(b) || String(a._id).localeCompare(String(b._id)));
 }
 
 const optimizeFulfilmentPlan = async (cartItems, coordinates, options = {}) => {
@@ -259,8 +263,8 @@ const optimizeFulfilmentPlan = async (cartItems, coordinates, options = {}) => {
 
   const rows = await PharmacyInventory.find({
     pharmacyId: { $in: pharmacies.map(p => p._id) }, medicineId: { $in: medicineIds },
-    isAvailable: true, isPriceSuspicious: { $ne: true }, expiryDate: { $gt: new Date() }
-  }).populate('medicineId', 'name mrp category');
+    ...stockFilter()
+  }).populate('medicineId', 'name mrp category active isMerged verificationStatus prescriptionSchedule regulatoryClass');
   const grouped = new Map();
   for (const row of rows) {
     const key = String(row.pharmacyId);
@@ -291,11 +295,15 @@ const optimizeFulfilmentPlan = async (cartItems, coordinates, options = {}) => {
         const invMedId = (i.medicineId?._id || i.medicineId || '').toString();
         return invMedId && invMedId === medIdStr;
       }) : null;
-      const reqQty = Math.max(1, parseInt(item?.quantity, 10) || 1);
+      const reqQty = item.quantity;
+      if (!Number.isSafeInteger(reqQty) || reqQty < 1 || reqQty > 100)
+        throw require('../utils/ApiError').badRequest('Invalid medicine quantity');
       const stock = inv ? (inv.stockQuantity !== undefined ? inv.stockQuantity : (inv.stock || 0)) : 0;
       const isExpired = inv?.expiryDate ? new Date(inv.expiryDate) <= new Date() : false;
 
-      if (medIdStr && inv && stock >= reqQty && !isExpired) {
+      if (medIdStr && inv && inv.medicineId?.active && !inv.medicineId.isMerged &&
+          inv.medicineId.verificationStatus !== 'MERGED' &&
+          ![inv.medicineId.prescriptionSchedule, inv.medicineId.regulatoryClass].includes('Schedule X') && stock >= reqQty && !isExpired) {
         const unitPrice = inv.price;
         const itemTotal = unitPrice * reqQty;
         basketPrice += itemTotal;

@@ -1,0 +1,7 @@
+.sos-product button:focus-visible { outline: 3px solid var(--primary-600); outline-offset: 3px; }
+.sos-product button:disabled { cursor: not-allowed; opacity: .55; }
+.sos-product input { color: var(--text-main); background: var(--bg-card); border: 1px solid var(--border-medium); border-radius: 6px; padding: 4px; }
+@media (max-width: 480px) {
+  .sos-product { padding: 10px 8px !important; gap: 8px !important; }
+  .sos-product-image { width: 40px !important; height: 40px !important; }
+}

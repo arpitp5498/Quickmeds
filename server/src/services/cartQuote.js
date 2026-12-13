@@ -12,6 +12,8 @@ async function routedPlan(items, coordinates) {
 }
 
 async function quoteItem(medicine, quantity, coordinates) {
+  if ([medicine.prescriptionSchedule, medicine.regulatoryClass].includes('Schedule X'))
+    throw ApiError.forbidden('Controlled medicine unavailable');
   let pharmacyId;
   if (coordinates !== undefined) {
     const plan = await routedPlan([{ medicineId: medicine._id, quantity }], coordinates);

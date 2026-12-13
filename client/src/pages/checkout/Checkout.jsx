@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Banknote, Clock, FileCheck, MapPin, ShoppingBag } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
@@ -32,6 +32,7 @@ const Checkout = () => {
   const { location } = useLocation();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const checkoutAttempt = useRef(null);
 
   const [savedAddresses, setSavedAddresses] = useState(null);
   const [addressId, setAddressId] = useState('');
@@ -165,15 +166,24 @@ const Checkout = () => {
         setSelectedPrescriptionId(uploaded._id);
         setPrescriptionFile(null);
       }
-      const response = await api.post('/orders', {
+      const payload = {
         confirmedTotal: plan.totalOrderValue, deliveryAddress, prescriptionId, paymentMethod: 'COD'
+      };
+      const fingerprint = JSON.stringify([user._id, items, payload]);
+      if (checkoutAttempt.current?.fingerprint !== fingerprint) {
+        checkoutAttempt.current = { fingerprint, key: crypto.randomUUID() };
+      }
+      const response = await api.post('/orders', payload, {
+        headers: { 'Idempotency-Key': checkoutAttempt.current.key }
       });
       if (!response.data?.order?._id) throw new Error('Order confirmation unavailable. Check your orders before retrying.');
       showToast('Order placed', 'success');
       refreshCart();
       navigate(`/orders/${response.data.order._id}`);
     } catch (error) {
-      setQuoteAttempt(previous => previous + 1);
+      // Keep the same request identity and confirmed total after an uncertain
+      // network result. Retrying recovers the original committed order.
+      if (error.code !== 'NETWORK_ERROR') setQuoteAttempt(previous => previous + 1);
       showToast(error.message || 'Couldn’t place your order. Please try again.', 'error');
     } finally {
       setPlacingOrder(false);

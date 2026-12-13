@@ -32,7 +32,7 @@ const billingIntegrationSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['CONNECTED', 'DISCONNECTED', 'ERROR'],
+      enum: ['CONFIGURED', 'CONNECTED', 'DISCONNECTED', 'ERROR'],
       default: 'DISCONNECTED',
       index: true
     },

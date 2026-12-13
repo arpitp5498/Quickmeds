@@ -7,12 +7,12 @@ exports.chat = async (req, res, next) => {
   try {
     const { message, conversationHistory = [] } = req.body;
 
-    if (!message) {
-      throw ApiError.badRequest('Message is required');
+    if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
+      throw ApiError.badRequest('Enter a message of up to 2000 characters');
     }
 
     // Get a few popular medicines as context for grounding
-    const medicines = await Medicine.find().limit(50).select('name category price description');
+    const medicines = await Medicine.find({ active: true, isMerged: { $ne: true } }).limit(20).select('name category');
 
     const response = await aiAssistantService.generateResponse(message, conversationHistory, medicines);
 

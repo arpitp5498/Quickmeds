@@ -20,6 +20,7 @@ const { getIO } = require('../config/socket');
 const ApiResponse = require('../utils/ApiResponse');
 const ApiError = require('../utils/ApiError');
 const logger = require('../utils/logger');
+const { checkoutIdentity } = require('../services/checkoutIdentity');
 const { getActivePromotionsMap, findPromotionInMap, calculatePromotionalPrice } = require('../services/discountService');
 
 // @desc    Create a new order from cart / checkout
@@ -36,6 +37,16 @@ const createOrder = async (req, res, next) => {
     } = req.body;
 
     if (paymentMethod !== 'COD') throw ApiError.badRequest('Online payment is currently unavailable');
+    const identity = checkoutIdentity(req);
+    if (identity) {
+      const previous = await Order.findOne({ _id: identity._id, customerId: req.user._id }).select('+checkoutRequestHash');
+      if (previous) {
+        if (previous.checkoutRequestHash !== identity.checkoutRequestHash)
+          throw ApiError.conflict('This checkout retry key belongs to a different request. Review your order before starting a new checkout.');
+        previous.checkoutRequestHash = undefined;
+        return ApiResponse.created(res, { order: previous }, 'Order already placed');
+      }
+    }
     const cart = await Cart.findOne({ customerId: req.user._id });
     if (!cart || cart.items.length === 0) {
       throw ApiError.badRequest('Your cart is empty. Please add items before checking out.');
@@ -63,7 +74,7 @@ const createOrder = async (req, res, next) => {
       const med = await Medicine.findById(item.medicineId);
       const inv = await Inventory.findOne({ pharmacyId: orderPharmacyId, medicineId: item.medicineId,
         isAvailable: true, isPriceSuspicious: { $ne: true }, expiryDate: { $gt: new Date() }, stockQuantity: { $gte: item.quantity } });
-      if (!med || !inv || !Number.isSafeInteger(item.quantity) || item.quantity < 1) throw ApiError.conflict('Basket availability changed');
+      if (!med?.active || med.isMerged || med.verificationStatus === 'MERGED' || !inv || !Number.isSafeInteger(item.quantity) || item.quantity < 1) throw ApiError.conflict('Basket availability changed');
       if (med.prescriptionSchedule === 'Schedule X' || med.regulatoryClass === 'Schedule X') throw ApiError.forbidden('Controlled medicine unavailable');
       const promo = await require('../services/discountService').getPromotionForMedicine(med._id, med.category);
       const quote = resolveEffectivePrice(inv.price, med.mrp, promo);
@@ -122,6 +133,7 @@ const createOrder = async (req, res, next) => {
     const rxStatus = hasRxItem ? 'PENDING_REVIEW' : 'NOT_REQUIRED';
 
     const order = await Order.create({
+      ...(identity || {}),
       orderId: orderNumber,
       customerId: req.user._id,
       pharmacyId: orderPharmacyId,
@@ -135,6 +147,7 @@ const createOrder = async (req, res, next) => {
       prescriptionId: prescriptionId || null,
       prescriptionStatus: rxStatus,
       paymentMethod,
+      customerNotes,
       paymentStatus: 'PENDING',
       orderStatus: initialStatus,
       distanceKm,
@@ -204,6 +217,7 @@ const createOrder = async (req, res, next) => {
       description: `Customer placed order ${order.orderId} for ₹${order.total}`
     });
 
+    order.checkoutRequestHash = undefined;
     return ApiResponse.created(
       res,
       { order },

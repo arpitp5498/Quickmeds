@@ -9,7 +9,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 router.use(authenticate);
 
 // Customer endpoints
-router.post('/', authorize('CUSTOMER'), createOrderValidator, validate, transactional(orderController.createOrder));
+router.post('/', authorize('CUSTOMER'), createOrderValidator, validate, transactional(orderController.createOrder, { retryDuplicate: true }));
 router.get('/', orderController.getMyOrders);
 router.get('/:id', orderController.getOrderById);
 router.post('/:id/cancel', transactional(orderController.cancelOrder));

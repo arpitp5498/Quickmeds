@@ -85,7 +85,7 @@ const updateSurveyData = async (req, res, next) => {
     }
     updatePayload.lastUpdated = new Date();
     const updatedSurvey = await ResearchSurvey.findOneAndUpdate({}, { $set: updatePayload },
-      { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true });
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true, runValidators: true });
 
     return ApiResponse.success(
       res,

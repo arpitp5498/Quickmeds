@@ -254,7 +254,7 @@ const getMedicineById = async (req, res, next) => {
       .filter((item) => item.pharmacyId)
       .map((item) => {
         const pharmacy = item.pharmacyId;
-        let distanceKm = 2.5; // default estimate
+        let distanceKm = null;
         if (userLat !== null && userLng !== null && pharmacy.location && pharmacy.location.coordinates) {
           const [pLng, pLat] = pharmacy.location.coordinates;
           distanceKm = calculateDistance(userLat, userLng, pLat, pLng);
@@ -300,8 +300,8 @@ const getMedicineById = async (req, res, next) => {
           stockQuantity: item.stockQuantity,
           batchNumber: item.batchNumber,
           expiryDate: item.expiryDate,
-          distanceKm: parseFloat(distanceKm.toFixed(1)),
-          estimatedMinutes: Math.round(15 + distanceKm * 3),
+          distanceKm: distanceKm === null ? null : parseFloat(distanceKm.toFixed(1)),
+          estimatedMinutes: distanceKm === null ? null : calculateETA(distanceKm).totalMinutes,
           isPriceSuspicious,
           isDemo,
           isRecommended: !isDemo && !isPriceSuspicious && (pharmacy.rating >= 4.5 || distanceKm < 3)
@@ -430,7 +430,7 @@ const createMedicine = async (req, res, next) => {
 const updateMedicine = async (req, res, next) => {
   try {
     const medicine = await Medicine.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
+      returnDocument: 'after',
       runValidators: true
     });
     if (!medicine) {
@@ -448,6 +448,9 @@ const updateMedicine = async (req, res, next) => {
 const getEmergencyEssentials = async (req, res, next) => {
   try {
     const { lat, lng } = req.query;
+    const nearby = lat !== undefined && lng !== undefined
+      ? await findDeliveryPharmacies(Number(lng), Number(lat)) : null;
+    const nearbyIds = nearby ? new Set(nearby.map(p => String(p._id))) : null;
 
     const query = {
       active: true,
@@ -518,10 +521,8 @@ const getEmergencyEssentials = async (req, res, next) => {
 
       const activeInventories = inventories.filter(inv => inv.medicineId.equals(m._id));
 
-      let lowestPrice = m.mrp;
-      if (activeInventories.length > 0) {
-        lowestPrice = Math.min(...activeInventories.map((i) => i.price));
-      }
+      const delivery = deliverySummary(activeInventories, nearbyIds, Number(lat), Number(lng), m.mrp);
+      let lowestPrice = delivery.lowestPrice;
 
       const promo = findPromotionInMap(promoMap, m._id.toString(), m.category);
       let promoApplied = null;
@@ -543,12 +544,15 @@ const getEmergencyEssentials = async (req, res, next) => {
 
       return {
         ...obj,
+        ...delivery,
         sosCategory: catKey,
         lowestPrice,
         promotion: promoApplied,
         stockStatus: stockStatus(m._id),
         availablePharmaciesCount: activeInventories.length,
-        availabilityStatus: activeInventories.length ? 'Available at nearby verified pharmacies' : stockStatus(m._id) === 'OUT_OF_STOCK' ? 'Out of stock' : 'Availability Unknown'
+        availabilityStatus: delivery.isAvailableNearby ? 'Delivery available to this address' :
+          stockStatus(m._id) === 'OUT_OF_STOCK' ? 'Out of stock' :
+          delivery.isAvailableNearby === false ? 'No confirmed delivery to this address' : 'Availability Unknown'
       };
     });
 

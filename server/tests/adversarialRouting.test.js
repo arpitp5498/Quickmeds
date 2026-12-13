@@ -494,6 +494,7 @@ describe('Adversarial & Boundary Verification for Smart Routing Service', () => 
       const mockPharmacies = [
         {
           _id: 'pharm_1',
+          serviceRadiusKm: 10,
           name: 'Apollo Pharmacy',
           address: { fullAddress: 'Connaught Place' },
           phone: '9999999999',
@@ -502,6 +503,7 @@ describe('Adversarial & Boundary Verification for Smart Routing Service', () => 
         },
         {
           _id: 'pharm_2',
+          serviceRadiusKm: 10,
           name: 'Guardian Health',
           address: { fullAddress: 'Saket' },
           phone: '8888888888',
@@ -537,6 +539,7 @@ describe('Adversarial & Boundary Verification for Smart Routing Service', () => 
       const mockPharmacies = [
         {
           _id: 'pharm_1',
+          serviceRadiusKm: 10,
           name: 'Apollo Pharmacy',
           address: { fullAddress: 'Connaught Place' },
           phone: '9999999999',
@@ -545,6 +548,7 @@ describe('Adversarial & Boundary Verification for Smart Routing Service', () => 
         },
         {
           _id: 'pharm_2',
+          serviceRadiusKm: 10,
           name: 'Guardian Health',
           address: { fullAddress: 'Saket' },
           phone: '8888888888',
@@ -556,8 +560,8 @@ describe('Adversarial & Boundary Verification for Smart Routing Service', () => 
       jest.spyOn(Pharmacy, 'find').mockResolvedValue(mockPharmacies);
 
       jest.spyOn(PharmacyInventory, 'find').mockReturnValue({ populate: jest.fn().mockResolvedValue([
-        { pharmacyId: 'pharm_1', medicineId: { _id: 'med_1' }, stockQuantity: 10, price: 30 },
-        { pharmacyId: 'pharm_2', medicineId: { _id: 'med_2' }, stockQuantity: 5, price: 120 }
+        { pharmacyId: 'pharm_1', medicineId: { _id: 'med_1', active: true }, stockQuantity: 10, price: 30 },
+        { pharmacyId: 'pharm_2', medicineId: { _id: 'med_2', active: true }, stockQuantity: 5, price: 120 }
       ]) });
 
       const cartItems = [

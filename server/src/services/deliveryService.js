@@ -64,7 +64,7 @@ const autoAssignDeliveryPartner = async (orderId) => {
           activeOrderId: order._id
         }
       },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('userId');
 
     // If still no partner exists at all in the database

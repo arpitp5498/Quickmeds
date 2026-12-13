@@ -10,7 +10,7 @@ const { generateToken } = require('../src/services/authService');
 describe('Purchasable medicine inventory', () => {
   let medicine, authorization, first, second;
 
-  async function makeOffer(name, price, stockQuantity, expiryDate) {
+  async function makeOffer(name, price, stockQuantity, expiryDate = new Date(Date.now() + 90 * 86400000)) {
     const pharmacy = await Pharmacy.create({
       userId: new mongoose.Types.ObjectId(), name, licenseNumber: name, phone: '9876543210',
       email: 'stock@example.invalid', verificationStatus: 'VERIFIED', isOpen: true,

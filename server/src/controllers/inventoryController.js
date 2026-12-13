@@ -158,12 +158,13 @@ const updateInventoryItem = async (req, res, next) => {
     const populated = await syncSingleItem({
       pharmacyId,
       medicineId: item.medicineId,
-      quantity: stockQuantity !== undefined ? stockQuantity : item.stockQuantity,
+      quantity: stockQuantity !== undefined ? stockQuantity : 0,
       price: price !== undefined ? price : item.price,
       discountPercentage: discountPercentage !== undefined ? discountPercentage : item.discountPercentage,
       lowStockThreshold: lowStockThreshold !== undefined ? lowStockThreshold : item.lowStockThreshold,
-      batchNumber: batchNumber || item.batchNumber,
-      expiryDate: expiryDate || item.expiryDate,
+      batchNumber,
+      expiryDate,
+      isAvailable,
       source: 'MANUAL',
       operationType: stockQuantity !== undefined ? 'SET' : 'ADD',
       sku: sku !== undefined ? sku : item.sku,
@@ -235,9 +236,11 @@ const confirmCSVImport = async (req, res, next) => {
     const pharmacyId = await getPharmacyIdForUser(req.user);
     const { items = [], referenceName = '' } = req.body;
 
-    if (!items || items.length === 0) {
+    if (!Array.isArray(items) || items.length === 0 || items.length > 500) {
       throw ApiError.badRequest('No items provided for import.');
     }
+    if (items.some(item => !item || !(item.matchedMedicineId || item.medicineId)))
+      throw ApiError.badRequest('Match every selected row to the catalog before importing.');
 
     const validItems = items.filter(i => i.matchedMedicineId || i.medicineId).map(i => ({
       medicineId: i.matchedMedicineId || i.medicineId,

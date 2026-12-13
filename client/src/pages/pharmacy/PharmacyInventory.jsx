@@ -470,7 +470,7 @@ const PharmacyInventory = () => {
             )}
           </div>
           <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Manage store stock with zero-friction onboarding, automated billing synchronization, and invoice OCR extraction.
+            Manage stock manually or import a verified CSV. Billing sync requires a configured provider.
           </p>
         </div>
 
@@ -607,7 +607,7 @@ const PharmacyInventory = () => {
               <Boxes size={36} color="var(--text-muted)" style={{ margin: '0 auto 10px' }} />
               <h4 style={{ fontSize: '1.125rem', fontWeight: 700 }}>No Inventory Items Found</h4>
               <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: '4px', marginBottom: '1.25rem' }}>
-                Onboard your store inventory quickly via CSV bulk import, Master Catalog, or invoice OCR.
+                Add stock from the catalog or import a verified CSV.
               </p>
               <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                 <Button variant="outline" onClick={() => setActiveTab('onboarding')}>
@@ -895,7 +895,7 @@ const PharmacyInventory = () => {
                   PURCHASE INVOICE OCR
                 </h3>
                 <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  Snap or upload a wholesale purchase tax invoice (JPG/PNG/PDF) to automatically extract batches, quantities, rates, and expiry dates via AI.
+                  Invoice recognition is currently unavailable. Use CSV import or add stock manually.
                 </p>
               </div>
 
@@ -1148,7 +1148,7 @@ const PharmacyInventory = () => {
           <div style={{ marginBottom: '1.5rem' }}>
             <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Purchase Invoice OCR Extraction</h2>
             <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-              Upload wholesale purchase tax invoices to automatically extract line items with AI confidence scoring.
+              Invoice recognition is unavailable until a provider is integrated and verified. Use CSV import or enter stock manually.
             </p>
           </div>
 
@@ -1162,7 +1162,7 @@ const PharmacyInventory = () => {
               style={{ display: 'none' }}
             />
             <div
-              onClick={() => ocrInputRef.current?.click()}
+              aria-disabled="true"
               style={{
                 border: '2px dashed var(--border-medium)',
                 borderRadius: '16px',
@@ -1173,10 +1173,10 @@ const PharmacyInventory = () => {
             >
               <FileText size={44} color="var(--accent-600)" style={{ margin: '0 auto 10px' }} />
               <h4 style={{ fontSize: '1.125rem', fontWeight: 700, margin: '0 0 4px' }}>
-                {ocrFile ? ocrFile.name : 'Upload Wholesale Tax Invoice (JPG, PNG, PDF)'}
+                Invoice recognition unavailable
               </h4>
               <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', margin: 0 }}>
-                Extracts distributor name, invoice number, batches, quantities, purchase rates, and expiry dates automatically.
+                No file will be processed or inventory created by this feature.
               </p>
               {ocrLoading && <div style={{ marginTop: '10px', fontWeight: 600, color: 'var(--accent-600)' }}>Running OCR & Confidence Analysis...</div>}
             </div>
@@ -1281,7 +1281,7 @@ const PharmacyInventory = () => {
           <div style={{ marginBottom: '1.5rem' }}>
             <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Billing Software Integration & POS Simulator</h2>
             <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-              Connect your retail pharmacy ERP (Marg ERP, Busy, Vyapar) for real-time inventory synchronization.
+              A configured provider must send signed webhooks before live billing synchronization is available.
             </p>
           </div>
 
@@ -1326,7 +1326,7 @@ const PharmacyInventory = () => {
 
               <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-light)', paddingTop: '10px' }}>
                 <Button variant="outline" size="sm" fullWidth icon={RefreshCw} onClick={fetchBillingConfig}>
-                  Test Connection & Re-sync
+                  Refresh connection status
                 </Button>
               </div>
             </Card>

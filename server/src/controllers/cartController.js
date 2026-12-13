@@ -9,7 +9,7 @@ const { getActivePromotionsMap, findPromotionInMap, resolveEffectivePrice } = re
 // Helper to get or create cart
 const getOrCreateCart = async (userId) => {
   const cart = await Cart.findOneAndUpdate({ customerId: userId }, { $setOnInsert: { customerId: userId } },
-    { new: true, upsert: true, setDefaultsOnInsert: true }).populate('pharmacyId');
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }).populate('pharmacyId');
   return cart;
 };
 

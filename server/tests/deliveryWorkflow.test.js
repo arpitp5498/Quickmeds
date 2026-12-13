@@ -110,6 +110,7 @@ describe('Three-Sided Delivery Tracking & State Machine Tests', () => {
     }
 
     await PharmacyInventory.create({
+      expiryDate: new Date(Date.now() + 90 * 86400000),
       pharmacyId: pharmacy._id,
       medicineId: medicine._id,
       stockQuantity: 100,
